@@ -27,7 +27,9 @@ const moonWalk = localFont({
 });
 
 
+//#region Metadata & Structured Data
 export const metadata: Metadata = {
+  metadataBase: new URL("https://raphrev.com"),
   title: "RAPHREV®",
   description:
     "Dubai-based editorial photographer and visual storyteller specializing in premier motorsport, hypercars, and high-contrast architecture across the Middle East, Europe, and Asia.",
@@ -46,8 +48,12 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
-      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon-48x48.png", sizes: "48x48", type: "image/png" },
+      { url: "/favicon-96x96.png", sizes: "96x96", type: "image/png" },
+      { url: "/android-chrome-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/android-chrome-512x512.png", sizes: "512x512", type: "image/png" },
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
     ],
     shortcut: "/favicon.ico",
     apple: [
@@ -59,9 +65,42 @@ export const metadata: Metadata = {
     title: "RAPHREV // AJAY — Editorial Motorsport Photographer & Visual Artist",
     description:
       "This is more than just capturing what happens. It's about capturing what it feels like.",
+    url: "https://raphrev.com",
+    siteName: "RAPHREV",
     type: "website",
+    images: [
+      {
+        url: "/android-chrome-512x512.png",
+        width: 512,
+        height: 512,
+        alt: "RAPHREV",
+      },
+    ],
   },
 };
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      name: "RAPHREV",
+      url: "https://raphrev.com",
+      logo: {
+        "@type": "ImageObject",
+        url: "https://raphrev.com/android-chrome-512x512.png",
+        width: 512,
+        height: 512,
+      },
+    },
+    {
+      "@type": "WebSite",
+      name: "RAPHREV",
+      url: "https://raphrev.com",
+    },
+  ],
+};
+//#endregion
 
 export default function RootLayout({
   children,
@@ -74,6 +113,10 @@ export default function RootLayout({
       className={`${montserrat.variable} ${moonWalk.variable} scroll-smooth dark`}
     >
       <body className="min-h-screen text-off-white font-sans antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        />
         <div
           className="fixed inset-0 z-0 pointer-events-none min-h-[100lvh]"
           style={{
