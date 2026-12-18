@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { PhotoItem, normalizePhotoItem } from "@/lib/data/portfolio-categories";
 import { urlFor } from "@/lib/sanity/image";
@@ -25,6 +25,90 @@ interface PhotoGalleryProps {
   images?: (SanityProjectPhoto | SanityProjectVideo | SanityImage | PhotoItem | string)[];
   projectTitle: string;
 }
+
+interface GalleryVideoCardProps {
+  media: GalleryMediaItem;
+  projectTitle: string;
+}
+
+const GalleryVideoCard: React.FC<GalleryVideoCardProps> = ({
+  media,
+  projectTitle,
+}) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [detectedRatio, setDetectedRatio] = useState<{
+    src: string;
+    ratio: number;
+  } | null>(null);
+
+  const syncVideoDimensions = (video: HTMLVideoElement | null, src?: string) => {
+    if (!video || !src || !video.videoWidth || !video.videoHeight) return;
+    const rawRatio = video.videoWidth / video.videoHeight;
+    if (!Number.isFinite(rawRatio) || rawRatio <= 0) return;
+    const clampedRatio = Math.min(Math.max(rawRatio, 0.4), 3);
+    setDetectedRatio((prev) =>
+      prev && prev.src === src && Math.abs(prev.ratio - clampedRatio) < 0.001
+        ? prev
+        : { src, ratio: clampedRatio }
+    );
+  };
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const src = media.videoSrc;
+    if (!video || !src) return;
+
+    const handleLoadedMetadata = () => syncVideoDimensions(video, src);
+    video.addEventListener("loadedmetadata", handleLoadedMetadata);
+
+    let rafId: number | null = null;
+    if (video.readyState >= 1) {
+      rafId = window.requestAnimationFrame(handleLoadedMetadata);
+    }
+
+    return () => {
+      video.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [media.videoSrc]);
+
+  const intrinsicRatio =
+    detectedRatio && detectedRatio.src === media.videoSrc
+      ? detectedRatio.ratio
+      : null;
+  const fallbackRatio = media.aspect === "portrait" ? 3 / 4 : 16 / 9;
+  const aspectRatio = Number((intrinsicRatio ?? fallbackRatio).toFixed(6));
+  const isPortrait = aspectRatio < 0.95;
+  const isSquare = aspectRatio >= 0.95 && aspectRatio <= 1.05;
+  const maxWidthPx = isPortrait ? 540 : isSquare ? 640 : 1120;
+
+  return (
+    <article className="group col-span-1 md:col-span-12 flex justify-center w-full">
+      <div
+        style={{
+          width: `min(100%, ${maxWidthPx}px, calc(82vh * ${aspectRatio}))`,
+          aspectRatio: `${aspectRatio}`,
+        }}
+        className="relative overflow-hidden rounded-lg sm:rounded-xl bg-carbon/60 border border-titanium/15 transition-all duration-500 group-hover:border-off-white/40"
+      >
+        <video
+          ref={videoRef}
+          src={media.videoSrc}
+          poster={media.posterSrc || undefined}
+          aria-label={media.alt || projectTitle}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+        />
+      </div>
+    </article>
+  );
+};
 
 export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   images = [],
@@ -86,6 +170,8 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
           rawItem.aspect === "portrait"
             ? "portrait"
             : rawItem.aspect === "landscape"
+            ? "landscape"
+            : videoSrc
             ? "landscape"
             : idx % 3 === 0
             ? "landscape"
@@ -185,6 +271,16 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 lg:gap-8">
           {normalizedMedia.map((media, index) => {
+            if (media.type === "video" && media.videoSrc) {
+              return (
+                <GalleryVideoCard
+                  key={media.id || `media-${index}`}
+                  media={media}
+                  projectTitle={projectTitle}
+                />
+              );
+            }
+
             let spanClass = "md:col-span-6";
             if (media.aspect === "landscape" && index % 4 === 0) {
               spanClass = "md:col-span-12";
@@ -198,14 +294,10 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
               ? "(max-width: 768px) 100vw, 95vw"
               : "(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 800px";
 
-            const isClickableImage = media.type === "image";
-            const imageIndex = isClickableImage
-              ? normalizedMedia
-                  .slice(0, index)
-                  .filter((item) => item.type === "image").length
-              : -1;
+            const imageIndex = normalizedMedia
+              .slice(0, index)
+              .filter((item) => item.type === "image").length;
             const openPreview = () => {
-              if (!isClickableImage || imageIndex < 0) return;
               setPreviewIndex(imageIndex);
             };
 
@@ -215,23 +307,17 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                 className={`group flex flex-col ${spanClass}`}
               >
                 <div
-                  onClick={isClickableImage ? openPreview : undefined}
-                  onKeyDown={
-                    isClickableImage
-                      ? (e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            openPreview();
-                          }
-                        }
-                      : undefined
-                  }
-                  role={isClickableImage ? "button" : undefined}
-                  tabIndex={isClickableImage ? 0 : undefined}
-                  aria-label={isClickableImage ? `Preview ${media.alt || projectTitle}` : undefined}
-                  className={`relative w-full overflow-hidden rounded-lg sm:rounded-xl bg-carbon/60 border border-titanium/15 transition-all duration-500 group-hover:border-off-white/40 ${
-                    isClickableImage ? "cursor-pointer" : ""
-                  } ${
+                  onClick={openPreview}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openPreview();
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Preview ${media.alt || projectTitle}`}
+                  className={`relative w-full overflow-hidden rounded-lg sm:rounded-xl bg-carbon/60 border border-titanium/15 transition-all duration-500 group-hover:border-off-white/40 cursor-pointer ${
                     media.aspect === "landscape"
                       ? spanClass === "md:col-span-12"
                         ? "aspect-[16/9] sm:aspect-[21/9]"
@@ -239,26 +325,13 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                       : "aspect-[3/4]"
                   }`}
                 >
-                  {media.type === "video" && media.videoSrc ? (
-                    <video
-                      src={media.videoSrc}
-                      poster={media.posterSrc || undefined}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      preload="metadata"
-                      className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-                    />
-                  ) : (
-                    <Image
-                      src={media.src}
-                      alt={media.alt || projectTitle}
-                      fill
-                      sizes={imgSizes}
-                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-                    />
-                  )}
+                  <Image
+                    src={media.src}
+                    alt={media.alt || projectTitle}
+                    fill
+                    sizes={imgSizes}
+                    className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+                  />
                 </div>
               </article>
             );
