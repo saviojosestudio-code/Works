@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { Check, ChevronDown, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { PhotoItem, normalizePhotoItem } from "@/lib/data/portfolio-categories";
 import { urlFor } from "@/lib/sanity/image";
 import type { SanityProjectPhoto, SanityProjectVideo, SanityImage } from "@/lib/sanity/types";
@@ -31,15 +32,23 @@ interface GalleryVideoCardProps {
   projectTitle: string;
 }
 
+const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+
 const GalleryVideoCard: React.FC<GalleryVideoCardProps> = ({
   media,
   projectTitle,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const speedMenuRef = useRef<HTMLDivElement>(null);
+  const playbackRateRef = useRef<number>(1);
   const [detectedRatio, setDetectedRatio] = useState<{
     src: string;
     ratio: number;
   } | null>(null);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [isSpeedMenuOpen, setIsSpeedMenuOpen] = useState(false);
 
   const syncVideoDimensions = (video: HTMLVideoElement | null, src?: string) => {
     if (!video || !src || !video.videoWidth || !video.videoHeight) return;
@@ -58,8 +67,17 @@ const GalleryVideoCard: React.FC<GalleryVideoCardProps> = ({
     const src = media.videoSrc;
     if (!video || !src) return;
 
-    const handleLoadedMetadata = () => syncVideoDimensions(video, src);
+    const handleLoadedMetadata = () => {
+      syncVideoDimensions(video, src);
+      video.playbackRate = playbackRateRef.current;
+      setIsPlaying(!video.paused);
+    };
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
+    video.addEventListener("play", handlePlay);
+    video.addEventListener("pause", handlePause);
 
     let rafId: number | null = null;
     if (video.readyState >= 1) {
@@ -68,11 +86,82 @@ const GalleryVideoCard: React.FC<GalleryVideoCardProps> = ({
 
     return () => {
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      video.removeEventListener("play", handlePlay);
+      video.removeEventListener("pause", handlePause);
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
       }
     };
   }, [media.videoSrc]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+  }, [isMuted]);
+
+  useEffect(() => {
+    playbackRateRef.current = playbackRate;
+    const video = videoRef.current;
+    if (!video) return;
+    video.playbackRate = playbackRate;
+  }, [playbackRate]);
+
+  useEffect(() => {
+    if (!isSpeedMenuOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        speedMenuRef.current &&
+        !speedMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsSpeedMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsSpeedMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isSpeedMenuOpen]);
+
+  const togglePlayPause = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  };
+
+  const toggleMute = () => {
+    const video = videoRef.current;
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    if (video) {
+      video.muted = nextMuted;
+      if (!nextMuted && video.paused) {
+        video.play().catch(() => {});
+      }
+    }
+  };
+
+  const handleSelectSpeed = (speed: number) => {
+    setPlaybackRate(speed);
+    if (videoRef.current) {
+      videoRef.current.playbackRate = speed;
+    }
+    setIsSpeedMenuOpen(false);
+  };
 
   const intrinsicRatio =
     detectedRatio && detectedRatio.src === media.videoSrc
@@ -91,20 +180,126 @@ const GalleryVideoCard: React.FC<GalleryVideoCardProps> = ({
           width: `min(100%, ${maxWidthPx}px, calc(82vh * ${aspectRatio}))`,
           aspectRatio: `${aspectRatio}`,
         }}
-        className="relative overflow-hidden rounded-lg sm:rounded-xl bg-carbon/60 border border-titanium/15 transition-all duration-500 group-hover:border-off-white/40"
+        className="relative"
       >
-        <video
-          ref={videoRef}
-          src={media.videoSrc}
-          poster={media.posterSrc || undefined}
-          aria-label={media.alt || projectTitle}
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="metadata"
-          className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-        />
+        <div className="relative w-full h-full overflow-hidden rounded-lg sm:rounded-xl bg-carbon/60 border border-titanium/15 transition-all duration-500 group-hover:border-off-white/40">
+          <video
+            ref={videoRef}
+            src={media.videoSrc}
+            poster={media.posterSrc || undefined}
+            aria-label={media.alt || projectTitle}
+            autoPlay
+            loop
+            muted={isMuted}
+            playsInline
+            preload="metadata"
+            onClick={togglePlayPause}
+            className="w-full h-full object-cover cursor-pointer transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
+        </div>
+
+        {/* Playback Controls: Play/Pause, Sound On/Off, Playback Speed */}
+        <div
+          className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 flex items-center gap-1 rounded-full bg-black/70 border border-titanium/25 backdrop-blur-md p-1 shadow-lg"
+          role="group"
+          aria-label="Video playback controls"
+        >
+          <button
+            type="button"
+            onClick={togglePlayPause}
+            aria-label={isPlaying ? "Pause video" : "Play video"}
+            aria-pressed={!isPlaying}
+            title={isPlaying ? "Pause" : "Play"}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full text-off-white/90 hover:text-off-white hover:bg-white/10 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-off-white/70"
+          >
+            {isPlaying ? (
+              <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <Play className="w-3.5 h-3.5 translate-x-[1px]" aria-hidden="true" />
+            )}
+          </button>
+
+          <span className="h-4 w-px bg-titanium/25" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={isMuted ? "Turn sound on" : "Turn sound off"}
+            aria-pressed={!isMuted}
+            title={isMuted ? "Sound Off — click to unmute" : "Sound On — click to mute"}
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-[11px] font-mono uppercase tracking-wider transition-all cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-off-white/70 ${
+              isMuted
+                ? "text-off-white/80 hover:text-off-white hover:bg-white/10"
+                : "bg-off-white text-carbon font-semibold hover:bg-off-white/90"
+            }`}
+          >
+            {isMuted ? (
+              <VolumeX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span className="leading-none">{isMuted ? "Off" : "On"}</span>
+          </button>
+
+          <span className="h-4 w-px bg-titanium/25" aria-hidden="true" />
+
+          <div ref={speedMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsSpeedMenuOpen((prev) => !prev)}
+              aria-label={`Playback speed: ${playbackRate}x`}
+              aria-haspopup="menu"
+              aria-expanded={isSpeedMenuOpen}
+              title="Playback speed"
+              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-mono tracking-wider transition-all cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-off-white/70 ${
+                playbackRate !== 1 || isSpeedMenuOpen
+                  ? "bg-white/15 text-off-white font-semibold"
+                  : "text-off-white/90 hover:text-off-white hover:bg-white/10"
+              }`}
+            >
+              <span className="leading-none">{playbackRate}x</span>
+              <ChevronDown
+                className={`w-3 h-3 transition-transform duration-200 ${
+                  isSpeedMenuOpen ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {isSpeedMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Select playback speed"
+                className="absolute bottom-full right-0 mb-2 min-w-[104px] rounded-xl bg-black/90 border border-titanium/25 backdrop-blur-md p-1.5 shadow-2xl z-30"
+              >
+                <div className="px-2 py-1 text-[9px] font-mono uppercase tracking-widest text-titanium border-b border-titanium/15 mb-1">
+                  Speed
+                </div>
+                {PLAYBACK_SPEEDS.map((speed) => {
+                  const isActive = playbackRate === speed;
+                  return (
+                    <button
+                      key={speed}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isActive}
+                      onClick={() => handleSelectSpeed(speed)}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-mono transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-off-white/70 ${
+                        isActive
+                          ? "bg-off-white text-carbon font-semibold"
+                          : "text-off-white/85 hover:bg-white/10 hover:text-off-white"
+                      }`}
+                    >
+                      <span>{speed === 1 ? "1x Normal" : `${speed}x`}</span>
+                      {isActive && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </article>
   );
